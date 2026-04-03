@@ -8,10 +8,6 @@
 //     URL: https://github.com/RobTillaart/PCF8591
 
 
-#include "Arduino.h"
-#include "Wire.h"
-
-
 #define PCF8591_LIB_VERSION                 (F("0.4.1"))
 
 
