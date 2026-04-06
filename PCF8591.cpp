@@ -14,39 +14,12 @@
 const uint8_t PCF8591_DAC_FLAG = 0x40;
 const uint8_t PCF8591_INCR_FLAG = 0x04;
 
-const uint8_t PCF8591_MAX_MODE = 3;
+
 const uint8_t PCF8591_MAX_CHANNEL = 3;
 
 namespace
 {
-Status_t toDriverStatus(Status_t status)
-{
-  switch(status)
-  {
-    case Status_t::OK:
-    case Status_t::NULL_POINTER:
-    case Status_t::BUSY:
-    case Status_t::DEVICE_DRIVER_ERROR:
-    case Status_t::REQUEST_FAILED:
-    case Status_t::OUT_OF_BOUNDS:
-    case Status_t::TIMEOUT:
-    case Status_t::OS_ERROR:
-    case Status_t::QUEUE_FAIL:
-    case Status_t::QUEUE_FULL:
-    case Status_t::NOTIFY_TIMEOUT:
-    case Status_t::REINIT_ERROR:
-    case Status_t::STACK_SIZE_TOO_SMALL:
-    case Status_t::ISR_ERROR:
-    case Status_t::HAL_ERROR:
-    case Status_t::MEMCMP_FAIL:
-    case Status_t::UNKNOWN:
-      return status;
 
-    case Status_t::NUM_STATUS_CODES:
-    default:
-      return Status_t::DEVICE_DRIVER_ERROR;
-  }
-}
 
 I2CTransfer_t makeTransfer(
   uint8_t *data,
@@ -65,11 +38,12 @@ I2CTransfer_t makeTransfer(
   transfer.ackType = ackType;
   return transfer;
 }
+
 }
 
 
-PCF8591::PCF8591(uint8_t address, I2CBus &i2cBus)
-  : DACDevice(address),
+PCF8591::PCF8591(PCF8591Address address, I2CBus &i2cBus)
+  : DACDevice(static_cast<uint8_t>(address)),
     I2CDevice(&i2cBus),
     _address(address),
     _control(0),
@@ -79,22 +53,33 @@ PCF8591::PCF8591(uint8_t address, I2CBus &i2cBus)
 {
 }
 
-
-bool PCF8591::begin(uint8_t val)
+PCF8591::~PCF8591()
 {
+  /* perform any necessary cleanup here */
+}
+
+
+Status_t PCF8591::begin(uint8_t val)
+{
+  Status_t status = Status_t::OK;
+
   if (_error != Status_t::OK)
   {
-    return false;
+    status = _error;
   }
 
-  if ((_address < 0x48) || (_address > 0x4F))
+  if (status == Status_t::OK
+      && !isConnected())
   {
-    _error = Status_t::OUT_OF_BOUNDS;
-    return false;
+    status = Status_t::DEVICE_DRIVER_ERROR;
   }
-  if (!isConnected()) return false;
-  write(val);
-  return true;
+
+  if (status == Status_t::OK)
+  {
+    status = write(val);
+  }
+
+  return status;
 }
 
 
@@ -103,18 +88,17 @@ bool PCF8591::isConnected()
   I2CTransfer_t transfer = makeTransfer(
     nullptr,
     0,
-    _address,
+    static_cast<uint8_t>(_address),
     0,
     false,
     I2CTransferAckType_t::MASTER_ACK);
 
   Status_t status = I2CDevice::write(transfer);
-  _error = toDriverStatus(status);
+  _error = status;
   return (status == Status_t::OK);
 }
 
-
-uint8_t PCF8591::getAddress()
+PCF8591Address PCF8591::getAddress()
 {
   return _address;
 }
@@ -141,11 +125,11 @@ bool PCF8591::isINCREnabled()
   return ((_control & PCF8591_INCR_FLAG) > 0);
 }
 
-
-uint8_t PCF8591::read(uint8_t channel, uint8_t mode)
+//!TODO: refactor to return Status_t
+uint8_t PCF8591::read(uint8_t channel, PCF8591Mode mode)
 {
   //  verify parameters
-  if (mode > PCF8591_MAX_MODE)
+  if (static_cast<uint8_t>(mode) > static_cast<uint8_t>(PCF8591Mode::MAX_MODE))
   {
     _error = Status_t::OUT_OF_BOUNDS;
     return 0;
@@ -154,22 +138,22 @@ uint8_t PCF8591::read(uint8_t channel, uint8_t mode)
   //  clear all except flags
   _control &= 0b01000100;
   //  set mode bits
-  _control |= (mode << 4);
+  _control |= (static_cast<uint8_t>(mode) << 4);
 
   //  handle error flag for all 4 channel errors at once.
   _error = Status_t::OUT_OF_BOUNDS;
   switch(mode)
   {
-    case PCF8591_FOUR_SINGLE_CHANNEL:
+    case PCF8591Mode::FOUR_SINGLE_CHANNEL:
       if (channel > 3) return 0;
       break;
-    case PCF8591_THREE_DIFFERENTIAL:
+    case PCF8591Mode::THREE_DIFFERENTIAL:
       if (channel > 2) return 0;
       break;
-    case PCF8591_MIXED:
+    case PCF8591Mode::MIXED:
       if (channel > 2) return 0;
       break;
-    case PCF8591_TWO_DIFFERENTIAL:
+    case PCF8591Mode::TWO_DIFFERENTIAL:
       if (channel > 1) return 0;
       break;
     default:
@@ -186,13 +170,13 @@ uint8_t PCF8591::read(uint8_t channel, uint8_t mode)
   I2CTransfer_t writeTransfer = makeTransfer(
     &control,
     1,
-    _address,
+    static_cast<uint8_t>(_address),
     0,
     false,
     I2CTransferAckType_t::MASTER_ACK);
 
   Status_t status = I2CDevice::write(writeTransfer);
-  _error = toDriverStatus(status);
+  _error = status;
   if (status != Status_t::OK)
   {
     return 0;
@@ -202,7 +186,7 @@ uint8_t PCF8591::read(uint8_t channel, uint8_t mode)
   I2CTransfer_t readTransfer = makeTransfer(
     readBuffer,
     2,
-    _address,
+    static_cast<uint8_t>(_address),
     0,
     true,
     I2CTransferAckType_t::MASTER_LAST_NACK);
@@ -210,7 +194,7 @@ uint8_t PCF8591::read(uint8_t channel, uint8_t mode)
   status = I2CDevice::read(readTransfer);
   if (status != Status_t::OK)
   {
-    _error = toDriverStatus(status);
+    _error = status;
     //  return last known value
     return _adc[channel];
   }
@@ -233,13 +217,13 @@ Status_t PCF8591::read4()
   I2CTransfer_t writeTransfer = makeTransfer(
     &control,
     1,
-    _address,
+    static_cast<uint8_t>(_address),
     0,
     false,
     I2CTransferAckType_t::MASTER_ACK);
 
   Status_t status = I2CDevice::write(writeTransfer);
-  _error = toDriverStatus(status);
+  _error = status;
   if (status != Status_t::OK)
   {
     disableINCR();
@@ -250,7 +234,7 @@ Status_t PCF8591::read4()
   I2CTransfer_t readTransfer = makeTransfer(
     readBuffer,
     5,
-    _address,
+    static_cast<uint8_t>(_address),
     0,
     true,
     I2CTransferAckType_t::MASTER_LAST_NACK);
@@ -258,7 +242,7 @@ Status_t PCF8591::read4()
   status = I2CDevice::read(readTransfer);
   if (status != Status_t::OK)
   {
-    _error = toDriverStatus(status);
+    _error = status;
     disableINCR();
     return _error;
   }
@@ -287,28 +271,28 @@ uint8_t PCF8591::lastRead(uint8_t channel)
 //  comparator calls need testing.
 int PCF8591::readComparator_01()
 {
-  int8_t v = read(0, 3);
+  int8_t v = read(0, PCF8591Mode::TWO_DIFFERENTIAL);
   return v;
 }
 
 
 int PCF8591::readComparator_23()
 {
-  int8_t v = read(1, 3);
+  int8_t v = read(1, PCF8591Mode::TWO_DIFFERENTIAL);
   return v;
 }
 
 
 int PCF8591::readComparator_03()
 {
-  int8_t v = read(0, 1);
+  int8_t v = read(0, PCF8591Mode::THREE_DIFFERENTIAL);
   return v;
 }
 
 
 int PCF8591::readComparator_13()
 {
-  int8_t v = read(1, 1);
+  int8_t v = read(1, PCF8591Mode::THREE_DIFFERENTIAL);
   return v;
 }
 
@@ -339,42 +323,39 @@ bool PCF8591::isDACEnabled()
 //
 //  WRITE
 //
-bool PCF8591::write(uint8_t value)
+Status_t PCF8591::write(uint8_t value)
 {
+  Status_t status = Status_t::OK;
+
   uint8_t buffer[2] = {_control, value};
+
   I2CTransfer_t transfer = makeTransfer(
     buffer,
     2,
-    _address,
+    static_cast<uint8_t>(_address),
     0,
     false,
     I2CTransferAckType_t::MASTER_ACK);
 
-  Status_t status = I2CDevice::write(transfer);
-  _error = toDriverStatus(status);
-  if (status != Status_t::OK)
+  status = I2CDevice::write(transfer);
+
+  if (status == Status_t::OK)
   {
-    return false;
+    _dac = value;  
   }
-  _dac = value;
-  return true;
-}
-
-
-Status_t PCF8591::writeChannel(size_t channelIndex, uint16_t value)
-{
-  if (channelIndex != 0)
+  else
   {
-    _error = Status_t::OUT_OF_BOUNDS;
-    return Status_t::OUT_OF_BOUNDS;
+    _error = status;
   }
+  
 
-  return write(static_cast<uint8_t>(value & 0xFFU)) ? Status_t::OK : Status_t::DEVICE_DRIVER_ERROR;
+  return status;
 }
 
 
 uint8_t PCF8591::lastWrite()
 {
+  /* return latest dac write value */
   return _dac;
 }
 
@@ -386,6 +367,7 @@ uint8_t PCF8591::lastWrite()
 Status_t PCF8591::lastError()
 {
   Status_t e = _error;
+  /* clear and return latest error */
   _error = Status_t::OK;
   return e;
 }

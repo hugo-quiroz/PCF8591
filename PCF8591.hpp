@@ -13,22 +13,41 @@
 
 #define PCF8591_LIB_VERSION                 ("0.4.1")
 
+
+
 //  MODE 
 //  datasheet figure 4 page 6
-#define PCF8591_FOUR_SINGLE_CHANNEL         0x00  //  default
-#define PCF8591_THREE_DIFFERENTIAL          0x01
-#define PCF8591_MIXED                       0x02
-#define PCF8591_TWO_DIFFERENTIAL            0x03
+enum class PCF8591Mode : uint8_t
+{
+  FOUR_SINGLE_CHANNEL = 0x00,  // default
+  THREE_DIFFERENTIAL  = 0x01,
+  MIXED               = 0x02,
+  TWO_DIFFERENTIAL    = 0x03,
+  MAX_MODE            = TWO_DIFFERENTIAL,
+};
+
+enum class PCF8591Address : uint8_t
+{
+  DEVICE_1 = 0x48,
+  DEVICE_2 = 0x49,
+  DEVICE_3 = 0x4A,
+  DEVICE_4 = 0x4B,
+  DEVICE_5 = 0x4C,
+  DEVICE_6 = 0x4D,
+  DEVICE_7 = 0x4E,
+  DEVICE_8 = 0x4F,
+};
 
 class PCF8591 : public DACDevice, public I2CDevice
 {
 public:
-  PCF8591(uint8_t address, I2CBus &i2cBus);
+  PCF8591(PCF8591Address address, I2CBus &i2cBus);
+  ~PCF8591();
 
   //       set initial value for DAC, default 0
-  bool     begin(uint8_t value = 0);
+  Status_t begin(uint8_t value = 0);
   bool     isConnected();
-  uint8_t  getAddress();
+  PCF8591Address  getAddress();
 
 
   //       ADC PART
@@ -38,8 +57,8 @@ public:
   bool     isINCREnabled();
 
   //       read() returns the value.
-  //       mode 0 = PCF8591_FOUR_SINGLE_CHANNEL
-  uint8_t  read(uint8_t channel, uint8_t mode = 0);
+  //       default mode = PCF8591Mode::FOUR_SINGLE_CHANNEL
+  uint8_t  read(uint8_t channel, PCF8591Mode mode = PCF8591Mode::FOUR_SINGLE_CHANNEL);
   //       reads 4 ADC channels and returns operation status.
   Status_t read4();
   //       access the 4 channels read with read4()
@@ -58,16 +77,15 @@ public:
   void     enableDAC();
   void     disableDAC();
   bool     isDACEnabled();
-  bool     write(uint8_t value = 0);   //  returns true on success.
+  Status_t write(uint8_t value = 0);   //  returns true on success.
   uint8_t  lastWrite();                //  returns last successful write
-  Status_t writeChannel(size_t channelIndex, uint16_t value) override;
 
   //       ERROR HANDLING
   Status_t lastError();
 
 
 private:
-  uint8_t  _address;
+  PCF8591Address  _address;
   uint8_t  _control;
   uint8_t  _dac;
   uint8_t  _adc[4];
