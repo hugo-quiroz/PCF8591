@@ -7,42 +7,47 @@
 // PURPOSE: Arduino Library for PCF8591 I2C 4 channel 8 bit ADC + 1 channel 8 bit DAC.
 //     URL: https://github.com/RobTillaart/PCF8591
 
-
-#include "Arduino.h"
-#include "Wire.h"
-
-
-#define PCF8591_LIB_VERSION                 (F("0.4.1"))
+#include "dacDevice.hpp"
+#include "i2c_device.hpp"
 
 
-//  ERROR CODES
-//  note there are also low level I2C errors possible
-//  these are not in this table.
-#define PCF8591_OK                          0x00
-#define PCF8591_PIN_ERROR                   0x81
-#define PCF8591_I2C_ERROR                   0x82
-#define PCF8591_MODE_ERROR                  0x83
-#define PCF8591_CHANNEL_ERROR               0x84
-#define PCF8591_ADDRESS_ERROR               0x85
+#define PCF8591_LIB_VERSION                 ("0.4.1")
+
 
 
 //  MODE 
 //  datasheet figure 4 page 6
-#define PCF8591_FOUR_SINGLE_CHANNEL         0x00  //  default
-#define PCF8591_THREE_DIFFERENTIAL          0x01
-#define PCF8591_MIXED                       0x02
-#define PCF8591_TWO_DIFFERENTIAL            0x03
+enum class PCF8591Mode : uint8_t
+{
+  FOUR_SINGLE_CHANNEL = 0x00,  // default
+  THREE_DIFFERENTIAL  = 0x01,
+  MIXED               = 0x02,
+  TWO_DIFFERENTIAL    = 0x03,
+  MAX_MODE            = TWO_DIFFERENTIAL,
+};
 
+enum class PCF8591Address : uint8_t
+{
+  DEVICE_1 = 0x48,
+  DEVICE_2 = 0x49,
+  DEVICE_3 = 0x4A,
+  DEVICE_4 = 0x4B,
+  DEVICE_5 = 0x4C,
+  DEVICE_6 = 0x4D,
+  DEVICE_7 = 0x4E,
+  DEVICE_8 = 0x4F,
+};
 
-class PCF8591
+class PCF8591 : public DACDevice, public I2CDevice
 {
 public:
-  explicit PCF8591(uint8_t address = 0x48, TwoWire *wire = &Wire);
+  PCF8591(PCF8591Address address, I2CBus &i2cBus);
+  ~PCF8591();
 
   //       set initial value for DAC, default 0
-  bool     begin(uint8_t value = 0);
+  Status_t begin(uint8_t value = 0);
   bool     isConnected();
-  uint8_t  getAddress();
+  PCF8591Address  getAddress();
 
 
   //       ADC PART
@@ -52,10 +57,10 @@ public:
   bool     isINCREnabled();
 
   //       read() returns the value.
-  //       mode 0 = PCF8591_FOUR_SINGLE_CHANNEL
-  uint8_t  read(uint8_t channel, uint8_t mode = 0);
-  //       read4() returns PCF8591_OK or an error code.
-  uint8_t  read4();
+  //       default mode = PCF8591Mode::FOUR_SINGLE_CHANNEL
+  uint8_t  read(uint8_t channel, PCF8591Mode mode = PCF8591Mode::FOUR_SINGLE_CHANNEL);
+  //       reads 4 ADC channels and returns operation status.
+  Status_t read4();
   //       access the 4 channels read with read4()
   uint8_t  lastRead(uint8_t channel);
 
@@ -72,22 +77,20 @@ public:
   void     enableDAC();
   void     disableDAC();
   bool     isDACEnabled();
-  bool     write(uint8_t value = 0);   //  returns true on success.
+  Status_t write(uint8_t value = 0);   //  returns true on success.
   uint8_t  lastWrite();                //  returns last successful write
 
   //       ERROR HANDLING
-  int      lastError();
+  Status_t lastError();
 
 
 private:
-  uint8_t  _address;
+  PCF8591Address  _address;
   uint8_t  _control;
   uint8_t  _dac;
   uint8_t  _adc[4];
-  int      _error;
-
-  TwoWire* _wire;
-
+  Status_t _error;
+  
 };
 
 
