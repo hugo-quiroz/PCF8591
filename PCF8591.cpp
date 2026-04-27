@@ -85,9 +85,11 @@ Status_t PCF8591::begin(uint8_t val)
 
 bool PCF8591::isConnected()
 {
+  uint8_t control = _control;
+
   I2CTransfer_t transfer = makeTransfer(
-    nullptr,
-    0,
+    &control,
+    1,
     static_cast<uint8_t>(_address),
     0,
     false,
